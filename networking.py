@@ -224,15 +224,14 @@ class Server:
                 continue
 
     def SendImportant(self, uname="", p_type=0x01, isStr=False, DAT='\x00'):
-        if self.pendingIndex < 255:
-            if isStr:
-                data = DAT.encode("utf-8")
-            else:
-                data = DAT
-            
-            packet = bytes([0x05, self.pendingIndex, p_type]) + data
-            self.pending_packets[(uname,self.pendingIndex)] = packet
-            self.pendingIndex += 1
+        if isStr:
+            data = DAT.encode("utf-8")
+        else:
+            data = DAT
+        
+        packet = bytes([0x05, self.pendingIndex, p_type]) + data
+        self.pending_packets[(uname,self.pendingIndex)] = packet
+        self.pendingIndex = (self.pendingIndex+1)%256
     
     def SendToAllImportant(self, p_type=0x01,isStr=False, DAT=b'\x00'):
         for uname,addr in self.unames.items():
@@ -295,8 +294,6 @@ class Server:
                     self.socket.sendto(packet, self.unames[uname])
             self.last_important_time = time.monotonic()
         
-        if self.pendingIndex != 0 and self.pending_packets == {}:
-            self.pendingIndex = 0
         
     def Render(self,camera=None):
         pass
@@ -322,6 +319,7 @@ class Client:
         self.pendingIndex = 0
         #pend_id -> [uname, packet_data]
         self.pending_packets = {}
+        self.seen_ids = []
 
         self.extIP,self.extPORT,self.CODE = GetSTUNData(self.socket)
         self.socket.setblocking(False)
@@ -376,8 +374,13 @@ class Client:
                     continue
 
                 elif data[0] == 0x05:#important message received
-                    print("Important message received, responding now!")
-                    self.Send(p_type=0x06, isStr=False, DAT=bytes([data[1]]))
+                    id = data[1]
+                    self.Send(p_type=0x06, isStr=False, DAT=bytes([id]))
+                    if id in self.seen_ids:
+                        continue
+                    self.seen_ids.append(id)
+                    if len(self.seen_ids) > 32:
+                        self.seen_ids.pop(0)
                     data = data[2:]
 
                 elif data[0] == 0x06:
@@ -405,15 +408,14 @@ class Client:
         self.socket.sendto(packet, self.serv)
         self.RefreshClock()
     def SendImportant(self,p_type=0x01, isStr=False, DAT=b'\x00'):
-        if self.pendingIndex < 255:
-            if isStr:
-                data = DAT.encode("utf-8")
-            else:
-                data = DAT
-            
-            packet = bytes([0x05, self.pendingIndex, p_type]) + data
-            self.pending_packets[self.pendingIndex] = packet
-            self.pendingIndex += 1
+        if isStr:
+            data = DAT.encode("utf-8")
+        else:
+            data = DAT
+        
+        packet = bytes([0x05, self.pendingIndex, p_type]) + data
+        self.pending_packets[self.pendingIndex] = packet
+        self.pendingIndex = (self.pendingIndex+1) % 256
 
     def Update(self,dt):
         self.Poll()
@@ -432,9 +434,6 @@ class Client:
             self.last_important_time = time.monotonic()
             print("Client firing important bursts!")
     
-        if self.pendingIndex != 0 and self.pending_packets == {}:
-            self.pendingIndex = 0
-            print("No more client side importants")
-
+        
     def Render(self,camera=None):
         pass

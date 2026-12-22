@@ -290,7 +290,7 @@ class NetworkWrapper:
             self.server.peers.append(("127.0.0.1",
                                       local_server_port))
 
-
+    
 
         self.usernames = []
         self.user_ids = {}
