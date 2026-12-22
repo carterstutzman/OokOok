@@ -209,56 +209,35 @@ class Drippy:
     def SetPitch(self, chan, newPitch):
         self.channels[chan].pitch = newPitch
     
-    def OutputCallback(self,outdata,frames,time2,status):   
-        L = []
-        R = []
-        dat = []
+    def OutputCallback(self, outdata, frames, time2, status):
+        A = np.zeros(frames, dtype=np.float32)
+        B = np.zeros(frames, dtype=np.float32)
+
         for c in self.channels:
-            c.Update(frames,self.masterPitch)
-            dat.append(c.GetData(frames))
+            if c.playing and c.sample is not None:
+                c.Update(frames, self.masterPitch)
+                ch_data = np.asarray(c.GetData(frames), dtype=np.float32)
+                panR = 0.5 * (c.pan + 1.0)
+                panL = 1.0 - panR
+                A += ch_data * panL
+                B += ch_data * panR
 
         for v in self.voiceChats:
-            dat.append(v.GetData(frames))
-        
-        MAX = 0
-        for y in range(0, frames):
-            A = 0
-            B = 0
-            tot = 1.0
-            for x in range(0, len(dat)):
-                
-                if x < self.numChannels:
-                    pan = self.channels[x].pan
-                else:
-                    pan = 0.0
-                    
-                panR = 0.5*(pan+1.0)
-                panL = 1.0-panR
-                A += dat[x][y] * panL
-                B += dat[x][y] * panR
-            
-            #tan limit
-            if A < -3.0:
-                A = -1.0
-            elif A > 3.0:
-                A = 1.0
-            else:
-                a2 = A * A
-                A = A * (27.0 + a2) / (27.0 + 9.0 * a2)
+            if v.data:
+                v_data = np.asarray(v.GetData(frames), dtype=np.float32)
+                A += v_data * 0.5
+                B += v_data * 0.5
 
-            if B < -3.0:
-                B = -1.0
-            elif B > 3.0:
-                B = 1.0
-            else:
-                b2 = B * B
-                B = B * (27.0 + b2) / (27.0 + 9.0 * b2)
-            L += [A]
-            R += [B]
-            
+        #tan limiter
+        a2 = A * A
+        A = np.clip(A * (27.0 + a2) / (27.0 + 9.0 * a2), -1.0, 1.0)
 
+        b2 = B * B
+        B = np.clip(B * (27.0 + b2) / (27.0 + 9.0 * b2), -1.0, 1.0)
 
-        outdata[:] = [[L[n], R[n]] for n in range(0,frames)]
+        outdata[:, 0] = A
+        outdata[:, 1] = B
+
         
             
     def InputCallback(self, indata, frames, time2, status):

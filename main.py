@@ -1,7 +1,7 @@
 import pyglet
 from pyglet.window import key
 from pyglet import shapes
-import math,random,time,sys,os
+import math,time,sys,os
 from pyglet.gl import *
 from pyglet.graphics import *
 import colorsys
@@ -142,6 +142,7 @@ def CloseEnough2D(a,b,d):
 def hsvToRgb(h,s,v):
     C = colorsys.hsv_to_rgb(h,s,v)
     return [int(C[0]*255),int(C[1]*255),int(C[2]*255)]
+
 class Camera:
     def __init__(self):
         self.scl = 1.0
@@ -361,7 +362,9 @@ class NetworkWrapper:
                          keys[key.U],keys[key.V],keys[key.W],keys[key.X],keys[key.Y],
                          keys[key.Z],keys[key.SPACE],keys[key.BACKSPACE],keys[key.ENTER]]
             if 1 in self.keys:
+
                 K = self.keys.index(1)
+                
                 if self.prev[K] == 0:
                     if K <= 26:
                         self.client.uname += "abcdefghijklmnopqrstuvwxyz_"[K]
@@ -421,12 +424,17 @@ class NetworkWrapper:
                 Write(peer, centerX+C*128, centerY-128+128*S,scl=0.1+VOICE,align="center")
                 n += 1
 
-        #for n in range(0, audioSys.numVoiceChats):
-        #    
-        #    Write("V"+str(n)+" "+"1"*(int(3*audioSys.voiceChats[n].GetAmplitude())),
-        #          112+(n%4)*224,128-64*(n//4),
-        #          scl=0.1)
 
+
+class Game:
+    def __init__(self):
+        self.scene = Scene([])
+
+    def Update(self,dt):
+        self.scene.Update(dt)
+
+    def Render(self):
+        self.scene.Render()
 
 
 #SHEETS = [pyglet.image.load("./Editor/Spritesheets/"+path) for path in os.listdir("./Editor/Spritesheets")]
@@ -437,13 +445,16 @@ for sheet in SHEETS:
 
 class Player:
     def __init__(self, pos=[0,0,0]):
-        self.pos = pos
         #graphical
         self.spr = pyglet.sprite.Sprite(img=SHEETS[0],x=0,y=0)
         self.spr.scale = 1.0
         self.spr.scale_x = 0.5
         self.frame = 0
         self.animTimer = 0.0
+
+        #movement
+        self.pos = pos
+        self.velo = [0,0]
 
     def SetUVs(self):
         self.spr._vertex_list.tex_coords = [    0.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
@@ -455,8 +466,11 @@ class Player:
         R = keys[key.D] or keys[key.RIGHT]
         JUMP = keys[key.Z] or keys[key.SPACE] or keys[key.W] or keys[key.UP]
         CROUCH = keys[key.S] or keys[key.DOWN]
-
+        if JUMP and self.pos[1] <= -128.0:
+            self.velo[1] = 1024
         if L or R:
+            self.velo[0] = [-256,256][R]
+
             self.spr.scale_x = [-0.5,0.5][R]
             self.animTimer += dt
             if self.animTimer >= 1.0/6.0:
@@ -465,6 +479,17 @@ class Player:
         else:
             self.animTimer = 1.0
             self.frame = 0
+            self.velo[0] = Lerp(self.velo[0],0.0, 1.0-0.01**dt)
+        
+        self.velo[1] -= 3096.0*dt
+
+        self.pos[0] += self.velo[0]*dt
+        self.pos[1] += self.velo[1]*dt
+        
+        if self.pos[1] < -128:
+            self.pos[1] = -128
+            self.velo[1] = 0.0
+        
     def Render(self, camera=None):
         self.spr.position = camera.GetScreenCoords(self.pos)
         self.SetUVs()
@@ -500,9 +525,8 @@ def on_close():
 fps = pyglet.window.FPSDisplay(window,color=(255,255,255,255))
 @window.event
 def on_draw():
-    global frontBatch,backBatch
     window.clear()
-    scene.Render()
+    game.Render()
     fps.draw()
 
 
@@ -513,27 +537,20 @@ players = [
     Player([0,-128,0])
 ]
 
-
-scene = Scene(
-    [
-    #server,
-    #client,
-    camera,
-    ] + players
-) 
-
-window.set_vsync(True)
+game = Game()
+game.scene.Add(camera)
+for n in range(0, len(players)):
+    game.scene.Add(players[n])
 
 
 pressed = False
-
 picked = False
 
 network = None
 def update(dt):
-    global pressed, picked, network
-    scene.Update(dt*[1.0,0.1][keys[key.N]])
-    
+    global pressed, picked, network, game
+    game.Update(dt)
+
     if shouldClose:
         if network:
             network.Exit()
@@ -554,14 +571,15 @@ def update(dt):
     if not picked:
         if keys[key._1]:
             network = NetworkWrapper(True)
-            scene.Add(network,0)
+            game.scene.Add(network,0)
             picked = True
         elif keys[key._2]:
             network = NetworkWrapper(False)
-            scene.Add(network,0)
+            game.scene.Add(network,0)
             picked = True
     
 
-pyglet.clock.schedule(update)
+FPS_TGT = 1.0/60.0
+pyglet.clock.schedule_interval(update,FPS_TGT)
 
-pyglet.app.run()
+pyglet.app.run(FPS_TGT)
