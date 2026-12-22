@@ -1,0 +1,567 @@
+import pyglet
+from pyglet.window import key
+from pyglet import shapes
+import math,random,time,sys,os
+from pyglet.gl import *
+from pyglet.graphics import *
+import colorsys
+from pyglet.input import *
+from networking import *
+import pyperclip
+
+
+pyglet.image.Texture.default_mag_filter = pyglet.image.Texture.default_min_filter = pyglet.gl.GL_NEAREST
+pyglet.gl.glEnable(pyglet.gl.GL_TEXTURE_2D)
+
+from audio import *
+
+screenSize = [960,540]
+centerX = int(screenSize[0]/2)
+centerY = int(screenSize[1]/2)
+window = pyglet.window.Window(screenSize[0], screenSize[1],resizable=True)
+keys = key.KeyStateHandler()
+window.push_handlers(keys)
+
+
+
+
+glClearColor(0.0,0.5,0.75,1.0)
+
+
+PAL = [[255,255,255,255],
+       [255,  0,  0,255],
+       [  0,255,  0,255],
+       [  0,  0,255,255],
+       [255,255,  0,255],
+       [255,  0,255,255],
+       [  0,255,255,255],
+       [  0,  0,  0,255],
+       ]
+
+
+
+
+def BASE(STR):
+    return '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$'.index(STR)
+
+def MAKE(LIST,A=1,B=1,BLEND=0,MIR=0,SPR=0):
+    global PAL
+    OUT = []
+    for x in range(0, len(LIST)):
+        for n in range(0, B):
+            for y in range(0, len(LIST[x])):
+                try:
+                    if MIR == 0:OUT+= PAL[BASE(LIST[len(LIST)-x-1][y])]*A
+                    if MIR == 1:OUT+= PAL[BASE(LIST[len(LIST)-x-1][len(LIST[x])-y-1])]*A
+                except:OUT += [0,0,0,0]*A
+    for x in range(0, BLEND):
+        for n in range(0, len(OUT)):
+            if (n+1) % 4 != 0:
+                try:OUT[n] = int((OUT[n+4]+OUT[n])/2)
+                except:OUT[n] = OUT[n-4]
+        for n in range(0, len(OUT)):
+            if (len(OUT)-n) % 4 != 0:
+                try:OUT[len(OUT)-1-n] = int((OUT[len(OUT)-1-n-4]+OUT[len(OUT)-1-n])/2)
+                except:OUT[len(OUT)-1-n] = OUT[len(OUT)-1-n+4]
+    A = pyglet.image.ImageData(len(LIST[0])*A, len(LIST)*B, 'RGBA', bytes(OUT))
+    if SPR:
+        A = pyglet.sprite.Sprite(A,x=0,y=0)
+    return A
+
+BFNT = [pyglet.image.load("./Assets/Textures/Fonts/BlackFont/"+img) for img in os.listdir("./Assets/Textures/Fonts/BlackFont")]
+WFNT = [pyglet.image.load("./Assets/Textures/Fonts/WhiteFont/"+img) for img in os.listdir("./Assets/Textures/Fonts/WhiteFont")]
+FNAMES = [img[:len(img)-4] for img in os.listdir("./Assets/Textures/Fonts/WhiteFont")]
+
+def Write(STR="",x=0,y=0,scl=1.0,color=0,align="left"):
+    glEnable(GL_BLEND)
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+    n = 0
+    N = 0
+    flag = 0
+    STR= STR.upper()
+    while N < len(STR):
+        try:
+            if STR[N] != " " and STR[N] != "\n":
+                if color == 1:
+                    BFNT[FNAMES.index(STR[N])].blit(x+[-1,1][align != "right"]*256*scl*n - (len(STR)/2)*256*scl*(align=="center"), y-128*scl,width=256*scl,height=256*scl)
+                if color == 0:
+                    WFNT[FNAMES.index(STR[N])].blit(x+[-1,1][align != "right"]*256*scl*n - (len(STR)/2)*256*scl*(align=="center"),y-128*scl,width=256*scl,height=256*scl)
+                
+                
+            
+            if STR[N] == "\n":
+                y -= 256*scl
+                n = -1
+        except:
+            pass
+        N += 1
+        n += 1
+
+
+def Dist2D(p1,p2):
+    return math.sqrt((p1[0]-p2[0])**2 + (p1[1]-p2[1])**2)
+def SignedDist2D(p1,p2):
+    return (p1[0]-p2[0]) + (p1[1]-p2[1])
+def Lerp(a,b,t):
+    return (a + (b-a)*t)
+
+def Lerp2D(a,b,t):
+    return [Lerp(a[0],b[0],t),
+            Lerp(a[1],b[1],t),
+            0.0]
+def Lerp3D(a,b,t):
+    return [Lerp(a[0],b[0],t),
+            Lerp(a[1],b[1],t),
+            Lerp(a[2],b[2],t),
+            ]
+
+def ELerp(a,b,t):
+    
+    c4 = (2.0 * math.pi) / 3.0
+    if t == 0:
+        return 0*b + a
+    if t == 1:
+        return 1*b + a
+    else:
+        return (math.pow(2, -10 * t) * math.sin((t * 10 - 0.75) * c4) + 1)*b + a
+
+def QLerp(a,b,t):
+    return b - 4*b*(t-0.5)**2
+
+def Clamp(x,a,b):
+    if x < a:
+        return a
+    if x > b:
+        return b
+    return x
+def CloseEnough2D(a,b,d):
+    A = abs(a[0]-b[0]) <= d
+    B = abs(a[1]-b[1]) <= d
+    return A and B
+
+def hsvToRgb(h,s,v):
+    C = colorsys.hsv_to_rgb(h,s,v)
+    return [int(C[0]*255),int(C[1]*255),int(C[2]*255)]
+class Camera:
+    def __init__(self):
+        self.scl = 1.0
+        self.pos = [0,0,0]
+        self.offset = [0,0,0]
+        self.locks = [0,0,0]
+        self.tgt = None
+        self.zoom = 1.0
+
+        self.shakeTimer = 0.0
+        self.shakeMax = 0.0
+        self.shakeMag = 0.0
+
+        self.xRange = None#[-512,512]
+        self.yRange = None#[-512,512]
+
+    def GetScreenCoords(self, pos):
+        
+        #if pos[2] == 0.0:
+        #    pos[2] = 0.0000001
+        #z = 1.0 / (pos[2]*self.zoom) if len(pos) > 2 else 1.0
+        C = 0
+        S = 0
+        if self.shakeTimer > 0.0:
+            C = math.cos(time.time()*100) * self.shakeMag*(self.shakeTimer/self.shakeMax)
+            S = math.sin(time.time()*100) * self.shakeMag*(self.shakeTimer/self.shakeMax)
+        
+
+        z = 1.0
+        return (
+            centerX + z * (pos[0] - self.pos[0] + C) * self.scl,
+            centerY + z * (pos[1] - self.pos[1] + S) * self.scl,
+            0,
+        )
+    def Shake(self,dur=0.125,mag=10.0):
+        self.shakeMax = dur
+        self.shakeTimer = dur
+        self.shakeMag = mag
+    def SetTarget(self, tgt,off=[0,0,0]):
+        self.tgt = tgt
+        self.offset = off
+    def Update(self, dt):
+        if self.tgt != None:
+            self.pos = Lerp3D(self.pos,[self.tgt.pos[0]+self.offset[0],
+                                        self.tgt.pos[1]+self.offset[1],
+                                        self.tgt.pos[2]+self.offset[2],
+                                        ],1.0-0.001**dt)
+        if self.shakeTimer >= 0.0:
+            self.shakeTimer -= dt
+            if self.shakeTimer <= 0.0:
+                self.shakeTimer = 0.0
+                self.shakeMag = 0.0
+                self.shakeMax = 1.0
+            
+        if keys[key.BRACKETLEFT] or keys[key.BRACKETRIGHT]:
+            self.scl += [-1,1][keys[key.BRACKETRIGHT]]*0.1*dt
+        
+        pass
+            
+    def Render(self,camera=None):
+        pass
+
+class Scene:
+    def __init__(self, stuff=[]):
+        self.stuff = stuff
+        self.tick = 0
+        
+        
+    def GetAll(self, t):
+        temp = []
+        for thing in self.stuff:
+            if isinstance(thing, t):
+                temp.append(thing)
+        
+        return temp
+    def Remove(self,thing):
+        
+        del self.stuff[self.stuff.index(thing)]
+    
+    
+    def RemoveAllType(self, TYPE):
+        i = 0
+        while i < len(self.stuff):
+            thing = self.stuff[i]
+            if (isinstance(thing,TYPE)):
+                self.Remove(thing)
+            else:
+                i+=1
+        
+    def RemoveAll(self):
+        self.stuff = []
+
+    def SendToBack(self,thing):
+        try:
+            tgt = thing
+            del self.stuff[self.stuff.index(thing)]
+            self.stuff.append(tgt)
+            
+        except:
+            pass
+    def Add(self, thing, index=-1):
+        
+        if index != -1:
+            self.stuff.insert(index, thing)
+        else:
+            self.stuff.append(thing)
+        #self.SendToBack(player)
+
+
+    def Update(self,dt):
+        
+        for thing in self.stuff : 
+            thing.Update(dt)
+        
+        #player renders on top
+        #self.SendToBack(player)
+            
+    def Render(self):
+        global camera
+        
+        for thing in self.stuff:
+            thing.Render(camera)      
+
+audioSys = Drippy(channels=24,voiceChats=8)
+audioSys.HandleMessage("LOAD ./Assets/SFX/discordOOKS/ook0.wav ook0 0")
+audioSys.HandleMessage("LOAD ./Assets/BGM/ookBGM.wav bgm0 1")
+audioSys.PlaySample("bgm0",0,1.0,0.0,0.0)
+
+
+class NetworkWrapper:
+    def __init__(self,host=False):
+        self.host = host
+        self.server = None
+        self.client = Client("",packet_parser=self.client_parser)
+        if host:
+            #if this player is the host
+            self.server = Server("(Server)",self.server_parser)
+            
+        self.state = "ENTER_NAME"
+        self.clientCode = self.client.CODE
+        self.serverCode = ""
+        if host:
+            self.serverCode = self.server.CODE
+            local_server_port = self.server.socket.getsockname()[1]
+            self.client.serv = ("127.0.0.1", local_server_port)
+            self.server.peers.append(("127.0.0.1",
+                                      local_server_port))
+
+
+
+        self.usernames = []
+        self.user_ids = {}
+
+        self.keys = [keys[key.A],keys[key.B],keys[key.C],keys[key.D],keys[key.E],
+                     keys[key.F],keys[key.G],keys[key.H],keys[key.I],keys[key.J],
+                     keys[key.K],keys[key.L],keys[key.M],keys[key.N],keys[key.O],
+                     keys[key.P],keys[key.Q],keys[key.R],keys[key.S],keys[key.T],
+                     keys[key.U],keys[key.V],keys[key.W],keys[key.X],keys[key.Y],
+                     keys[key.Z],keys[key.SPACE],keys[key.BACKSPACE],keys[key.ENTER]]
+        
+        self.prev = self.keys[:]
+                     
+        self.burstTimer = 0.0
+                     
+        #graphic
+    def client_parser(self,addr, data):
+        #print(str(data,"utf-8"))
+        p_type = data[0]
+        if p_type == 0x00:
+            pass#keep alive
+        elif p_type == 0x01:
+            data_s = data[1:]
+            print(str(data_s,"utf-8"))
+            pass#game packet
+        elif p_type == 0x02:
+            user_id = data[1]
+            data_s = data[2:]
+            sound = (np.frombuffer(data_s, dtype="<i2").astype(np.float32) / 32767.0).tolist()
+            audioSys.voiceChats[user_id].AddChunk(sound)
+            pass##voice frames
+        elif p_type == 0x03:
+            pass#handshake
+
+        elif p_type == 0x04:#server message
+            data_s = data[1:]
+            self.ProcessServerMessage(str(data_s,"utf-8"))
+
+        elif p_type == 0x05:#important message received, handled by client earlier
+            pass
+
+    def server_parser(self,addr, data):
+        pass
+
+    def Exit(self):
+        for n in range(0, 16):
+            self.client.SendImportant(0xff,True,DAT=self.client.uname)
+
+    def ProcessServerMessage(self, STR):
+        data = STR.split(" ")
+        if data[0] == "USERNAME_TABLE":
+            self.usernames.clear()
+            self.user_ids.clear()
+            data_s = data[1:] #discard the header
+            for n in range(0, len(data_s),2):
+                self.usernames.append(data_s[n])
+                self.user_ids[data_s[n]] = int(data_s[n+1])
+                    
+    def Update(self,dt):
+        if self.server:
+            self.server.Update(dt)
+        self.client.Update(dt)
+        if self.state == "ENTER_NAME":
+            self.keys = [keys[key.A],keys[key.B],keys[key.C],keys[key.D],keys[key.E],
+                         keys[key.F],keys[key.G],keys[key.H],keys[key.I],keys[key.J],
+                         keys[key.K],keys[key.L],keys[key.M],keys[key.N],keys[key.O],
+                         keys[key.P],keys[key.Q],keys[key.R],keys[key.S],keys[key.T],
+                         keys[key.U],keys[key.V],keys[key.W],keys[key.X],keys[key.Y],
+                         keys[key.Z],keys[key.SPACE],keys[key.BACKSPACE],keys[key.ENTER]]
+            if 1 in self.keys:
+                K = self.keys.index(1)
+                if self.prev[K] == 0:
+                    if K <= 26:
+                        self.client.uname += "abcdefghijklmnopqrstuvwxyz_"[K]
+                    if K == 27:
+                        self.client.uname = self.client.uname[0:len(self.client.uname)-1]
+                    if K == 28 and self.client.uname != "":
+                        self.state = "ENTER_CODES"
+                        if self.host:
+                            local_client_port = self.client.socket.getsockname()[1]
+                            self.server.AddUser(self.client.uname, ("127.0.0.1", local_client_port))
+                            self.client.connecting = False
+                            self.client.connected = True
+            self.prev = self.keys[:]
+        if self.state == "ENTER_CODES":
+            if keys[key.LCTRL] and keys[key.V] and self.host == False:
+                self.serverCode = pyperclip.paste()
+                self.client.ConnectToServer(self.serverCode)
+
+            if keys[key.LCTRL] and keys[key.V] and self.host:
+                #temporary connecting... Name
+                codes = pyperclip.paste().split("\n")
+                for code in codes:
+                    self.server.AddNewUser(code)
+
+            if keys[key.LCTRL] and keys[key.C]:
+                if not self.host:
+                    pyperclip.copy(self.clientCode)
+                else:
+                    pyperclip.copy(self.serverCode)
+
+            if not self.host and self.client.connected:
+                self.state = "STANDBY"
+            
+        if self.state == "STANDBY":
+            pass
+
+    def Render(self,camera=None):
+        Write("i am "+["the host","a client"][not self.host], centerX,centerY+224,scl=0.20,align="center")
+        if self.state == "ENTER_NAME":
+            Write("enter your username",centerX,centerY+100,0.125,align="center")
+        Write(self.client.uname,centerX,centerY+50+128*(self.state!="ENTER_NAME"),0.125,align="center")
+
+        if self.state == "ENTER_CODES":
+            if not self.host:
+                Write("  your code is "+self.clientCode, centerX,centerY+96,scl=0.1,align="center")
+            Write("server code is "+self.serverCode,     centerX,centerY+64+32*self.host,scl=0.1,align="center")
+        
+        if self.usernames != []:
+            n = 0
+            radOff = (2*math.pi/len(self.usernames))
+            for peer in self.usernames:
+                C = math.cos(n*radOff+time.time())
+                S = math.sin(n*radOff+time.time())
+                VOICE = 0.0
+                if self.usernames != []:
+                    VOICE = audioSys.voiceChats[self.user_ids[peer]].GetAmplitude()*1.0
+                Write(peer, centerX+C*128, centerY-128+128*S,scl=0.1+VOICE,align="center")
+                n += 1
+
+        #for n in range(0, audioSys.numVoiceChats):
+        #    
+        #    Write("V"+str(n)+" "+"1"*(int(3*audioSys.voiceChats[n].GetAmplitude())),
+        #          112+(n%4)*224,128-64*(n//4),
+        #          scl=0.1)
+
+
+
+#SHEETS = [pyglet.image.load("./Editor/Spritesheets/"+path) for path in os.listdir("./Editor/Spritesheets")]
+SHEETS = [pyglet.image.load("./Assets/Textures/KekkyoKun/kekkyoSheet.png")]
+for sheet in SHEETS:
+    sheet.anchor_x = sheet.width//2
+    sheet.anchor_y = sheet.height//2
+
+class Player:
+    def __init__(self, pos=[0,0,0]):
+        self.pos = pos
+        #graphical
+        self.spr = pyglet.sprite.Sprite(img=SHEETS[0],x=0,y=0)
+        self.spr.scale = 1.0
+        self.spr.scale_x = 0.5
+        self.frame = 0
+        self.animTimer = 0.0
+
+    def SetUVs(self):
+        self.spr._vertex_list.tex_coords = [    0.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
+                                            1.0/2.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
+                                            1.0/2.0 + 1.0/2.0*(self.frame%2),     1.0, 0.0,
+                                                0.0 + 1.0/2.0*(self.frame%2),     1.0, 0.0]
+    def Update(self, dt):
+        L = keys[key.A] or keys[key.LEFT]
+        R = keys[key.D] or keys[key.RIGHT]
+        JUMP = keys[key.Z] or keys[key.SPACE] or keys[key.W] or keys[key.UP]
+        CROUCH = keys[key.S] or keys[key.DOWN]
+
+        if L or R:
+            self.spr.scale_x = [-0.5,0.5][R]
+            self.animTimer += dt
+            if self.animTimer >= 1.0/6.0:
+                self.frame += 1
+                self.animTimer = 0.0
+        else:
+            self.animTimer = 1.0
+            self.frame = 0
+    def Render(self, camera=None):
+        self.spr.position = camera.GetScreenCoords(self.pos)
+        self.SetUVs()
+        self.spr.draw()
+        pass
+
+@window.event
+def on_mouse_press(x,y,btn,mod):
+    global player
+
+@window.event
+def on_resize(w,h):
+    
+    global screenSize,centerX,centerY,camera
+    screenSize = [w,h]
+    centerX = screenSize[0]//2
+    centerY = screenSize[1]//2
+    
+shouldClose = False
+#@window.event
+#def on_key_press(symbol,modifiers):
+#    global shouldClose
+#    if symbol == key.ESCAPE:
+#        #change this to pause eventually
+#        shouldClose = True
+#        #return pyglet.event.EVENT_HANDLED
+@window.event
+def on_close():
+    global shouldClose
+    shouldClose = True
+    return pyglet.event.EVENT_HANDLED
+
+fps = pyglet.window.FPSDisplay(window,color=(255,255,255,255))
+@window.event
+def on_draw():
+    global frontBatch,backBatch
+    window.clear()
+    scene.Render()
+    fps.draw()
+
+
+
+camera = Camera()
+
+players = [
+    Player([0,-128,0])
+]
+
+
+scene = Scene(
+    [
+    #server,
+    #client,
+    camera,
+    ] + players
+) 
+
+window.set_vsync(True)
+
+
+pressed = False
+
+picked = False
+
+network = None
+def update(dt):
+    global pressed, picked, network
+    scene.Update(dt*[1.0,0.1][keys[key.N]])
+    
+    if shouldClose:
+        if network:
+            network.Exit()
+        window.close()
+        sys.exit()
+
+    while network != None and network.client.connected and audioSys.voice_queue:
+        packet = audioSys.voice_queue.popleft()
+        network.client.Send(p_type=0x02, isStr=False, DAT=packet)
+
+    if keys[key.M] and pressed == False:
+        #audioSys.PlaySample("ook0", -1, pitch=random.randint(90,100)/100, pan=0.0,vol=0.5)
+        audioSys.channels[0].volume = [0.0,0.05][audioSys.channels[0].volume == 0.0]
+        pressed = True
+    elif not keys[key.M] and pressed:
+        pressed = False  
+
+    if not picked:
+        if keys[key._1]:
+            network = NetworkWrapper(True)
+            scene.Add(network,0)
+            picked = True
+        elif keys[key._2]:
+            network = NetworkWrapper(False)
+            scene.Add(network,0)
+            picked = True
+    
+
+pyglet.clock.schedule(update)
+
+pyglet.app.run()
