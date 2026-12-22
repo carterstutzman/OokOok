@@ -1,7 +1,7 @@
 import pyglet
 from pyglet.window import key
 from pyglet import shapes
-import math,time,sys,os
+import math,time,sys,os,random
 from pyglet.gl import *
 from pyglet.graphics import *
 import colorsys
@@ -402,15 +402,15 @@ class NetworkWrapper:
             pass
 
     def Render(self,camera=None):
-        Write("i am "+["the host","a client"][not self.host], centerX,centerY+224,scl=0.20,align="center")
+        Write("i am "+["the host","a client"][not self.host], centerX,screenSize[1]-64,scl=0.20,align="center")
         if self.state == "ENTER_NAME":
-            Write("enter your username",centerX,centerY+100,0.125,align="center")
-        Write(self.client.uname,centerX,centerY+50+128*(self.state!="ENTER_NAME"),0.125,align="center")
+            Write("enter your username",centerX,screenSize[1]-128,0.125,align="center")
+        Write(self.client.uname,centerX,screenSize[1]-192+64*(self.state!="ENTER_NAME"),0.125,align="center")
 
         if self.state == "ENTER_CODES":
             if not self.host:
-                Write("  your code is "+self.clientCode, centerX,centerY+96,scl=0.1,align="center")
-            Write("server code is "+self.serverCode,     centerX,centerY+64+32*self.host,scl=0.1,align="center")
+                Write("  your code is "+self.clientCode, centerX,screenSize[1]-192,scl=0.1,align="center")
+            Write("server code is "+self.serverCode,     centerX,screenSize[1]-224+32*self.host,scl=0.1,align="center")
         
         if self.usernames != []:
             n = 0
@@ -437,6 +437,54 @@ class Game:
         self.scene.Render()
 
 
+class World:
+    def __init__(self):
+        self.width = 128
+        
+        self.layers = [[[-128] for n in range(0, self.width)],
+                       [[-128] for n in range(0, self.width)],
+        ]
+                       
+                       
+        self.lines = []
+        self.lineAlready = False
+        self.batch1 = pyglet.graphics.Batch()
+        self.Brownian()#temp
+    def Brownian(self):
+        X = -128
+        for n in range(0, self.width):
+            X += random.choice([-128,0,0,0,0,128])
+            self.layers[0][n][0] = X
+
+    def GetHeight(self, POS):
+        #temp before multilayer stuff
+        index = (POS[0]-0.0)/128.0
+        if 0 <= index < self.width-1:
+            return Lerp(self.layers[0][int(index)][0], self.layers[0][int(index)+1][0], index-int(index))
+        if index < 0:
+            return self.layers[0][0][0]
+        if index >= self.width-1:
+            return self.layers[0][self.width-1][0]
+    def GenLines(self):
+        for n in range(0, (self.width)-2):
+            P1 = camera.GetScreenCoords([n*128,    self.layers[0][n][0],  0])
+            P2 = camera.GetScreenCoords([(n+1)*128,self.layers[0][n+1][0],0])
+            if not self.lineAlready:
+                self.lines.append(pyglet.shapes.Line(x=P1[0],y=P1[1],x2=P2[0],y2=P2[1],thickness=4.0,color=(0,0,0),batch=self.batch1))
+            if self.lineAlready:
+                self.lines[n].x = P1[0]
+                self.lines[n].y = P1[1]
+                self.lines[n].x2 = P2[0]
+                self.lines[n].y2 = P2[1]
+        self.lineAlready = True
+
+    def Update(self,dt):
+        pass
+
+    def Render(self,camera):
+        self.GenLines()
+        self.batch1.draw()
+
 #SHEETS = [pyglet.image.load("./Editor/Spritesheets/"+path) for path in os.listdir("./Editor/Spritesheets")]
 SHEETS = [pyglet.image.load("./Assets/Textures/KekkyoKun/kekkyoSheet.png")]
 for sheet in SHEETS:
@@ -455,6 +503,7 @@ class Player:
         #movement
         self.pos = pos
         self.velo = [0,0]
+        self.speed = 4.0
 
     def SetUVs(self):
         self.spr._vertex_list.tex_coords = [    0.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
@@ -466,10 +515,13 @@ class Player:
         R = keys[key.D] or keys[key.RIGHT]
         JUMP = keys[key.Z] or keys[key.SPACE] or keys[key.W] or keys[key.UP]
         CROUCH = keys[key.S] or keys[key.DOWN]
-        if JUMP and self.pos[1] <= -128.0:
+
+        W_HEIGHT = world.GetHeight(self.pos)+64#temp player height
+
+        if JUMP and self.pos[1] <= W_HEIGHT:
             self.velo[1] = 1024
         if L or R:
-            self.velo[0] = [-256,256][R]
+            self.velo[0] = [-1,1][R]*self.speed*128 #blocks per sec
 
             self.spr.scale_x = [-0.5,0.5][R]
             self.animTimer += dt
@@ -486,12 +538,13 @@ class Player:
         self.pos[0] += self.velo[0]*dt
         self.pos[1] += self.velo[1]*dt
         
-        if self.pos[1] < -128:
-            self.pos[1] = -128
+        if self.pos[1] < W_HEIGHT:
+            self.pos[1] = W_HEIGHT
             self.velo[1] = 0.0
         
     def Render(self, camera=None):
         self.spr.position = camera.GetScreenCoords(self.pos)
+        self.spr.scale = camera.scl
         self.SetUVs()
         self.spr.draw()
         pass
@@ -536,9 +589,11 @@ camera = Camera()
 players = [
     Player([0,-128,0])
 ]
-
+camera.SetTarget(players[0])
+world = World()
 game = Game()
 game.scene.Add(camera)
+game.scene.Add(world)
 for n in range(0, len(players)):
     game.scene.Add(players[n])
 
