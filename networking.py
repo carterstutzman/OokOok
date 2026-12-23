@@ -24,7 +24,7 @@ STUNS = [
   "stun3.l.google.com",  #address 108.177.15.127
   "stun4.l.google.com",  #address 108.177.119.127
 ]
-STUN_SERV = ("stun.l.google.com", 19302) #3478 #default udp listening
+STUN_SERV = ("stun.l.google.com", 19302) 
 MAGIC_COOKIE = 0x2112A442
 
 def GetSTUNData(sock):
@@ -75,7 +75,7 @@ class Server:
         self.unames = {}
 
         self.u_indexes = {}
-        self.uids = [0,1,2,3,4,5,6,7]
+        self.uids = [0,1,2,3,4,5,6,7] #assume 8 maximum client for now
 
         self.CODE = ""
 
@@ -204,7 +204,7 @@ class Server:
                     packet_id = int(data[1])
                     self.pending_packets.pop((sender,packet_id), None)
                     continue
-                elif data[0] == 0xff:
+                elif data[0] == 0xff: #todo, actual player leaving confirmation
                     print("PLAYER LEFT")
                     #player left
                     self.RemoveUser(str(data[1:],"utf-8"))
@@ -433,6 +433,7 @@ class Client:
                 self.socket.sendto(packet,self.serv)
             self.last_important_time = time.monotonic()
             print("Client firing important bursts!")
+            
     
         
     def Render(self,camera=None):
