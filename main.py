@@ -209,7 +209,11 @@ class Scene:
         self.stuff = stuff
         self.tick = 0
         
-        
+    def GetByUsername(self, uname=""):
+        for thing in self.stuff:
+            if hasattr(thing, "uname") and thing.uname == uname:
+                return thing  
+        return None #nothing by that name      
     def GetAll(self, t):
         temp = []
         for thing in self.stuff:
@@ -313,8 +317,20 @@ class NetworkWrapper:
         if p_type == 0x00:
             pass#keep alive
         elif p_type == 0x01:
-            data_s = data[1:]
-            print(str(data_s,"utf-8"))
+            serv_p_id = data[1]
+            data_s = data[2:]
+            data_s = str(data_s,"utf-8")
+            args = data_s.split(" ")
+
+            if args[0] == "PLAY_UPDATE":
+                #print("I AM",self.client.uname, args)
+                THING = game.scene.GetByUsername(args[1])
+                if THING:
+                    #print(THING.uname, self.client.uname)
+                    THING.PlayerUpdate(newpos=[float(args[2]),float(args[3]),0.0],DIR=int(args[4]),frame=int(args[5]))
+                    #THING.pos[0] = float(args[2])
+                    #THING.pos[1] = float(args[3])
+
             pass#game packet
         elif p_type == 0x02:
             user_id = data[1]
@@ -342,16 +358,28 @@ class NetworkWrapper:
     def ProcessServerMessage(self, STR):
         data = STR.split(" ")
         if data[0] == "USERNAME_TABLE":
+            OLD_USERNAMES = self.usernames[:]
             self.usernames.clear()
             self.user_ids.clear()
             data_s = data[1:] #discard the header
             for n in range(0, len(data_s),2):
                 self.usernames.append(data_s[n])
                 self.user_ids[data_s[n]] = int(data_s[n+1])
+                if data_s[n] not in OLD_USERNAMES:
+                    #new player is here, need to add him
+                    if data_s[n] == self.client.uname:
+                        print("PLAYER : ", data_s[n])
+                        P = Player([0,0,0],uname=data_s[n])
+                        camera.SetTarget(P)
+                    else:
+                        print("PROXY : ", data_s[n])
+                        P = Proxy([0,0,0], uname=data_s[n])
+                        
+                    game.scene.Add(P)
 
-    def Send(self,p_type=0x01, isStr=True, DAT=b"\0x01"):#Send to the main server
+    def Send(self,p_type=0x01, isStr=True, DAT=""):#Send to the main server
         if self.client.connected and not self.client.connecting:
-            self.client.Send(p_type,isStr,DAT)
+            self.client.Send(p_type, isStr, DAT)
     
     def SendImportant(self,p_type=0x01, isStr=True, DAT=b"\0x01"):#Send to the main server, important
         if self.client.connected and not self.client.connecting:
@@ -463,6 +491,8 @@ class World:
         Y = 0
         Z = 0
         A = 0
+
+        outline = [1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1,]
         for n in range(0, self.width):
             
             self.layers[0][n][0] = X
@@ -470,7 +500,7 @@ class World:
             self.layers[0][n][2] = Z
             self.layers[0][n][3] = A
 
-            delt = random.choice([-1,0,0,0,0,1])
+            delt = round(math.sin(n*1.0/(outline[n%len(outline)])))#random.choice([-1,0,0,0,0,1])
             PX = X
             X += delt
             if X < 0:
@@ -540,14 +570,58 @@ for sheet in SHEETS:
     sheet.anchor_x = sheet.width//2
     sheet.anchor_y = sheet.height//2
 
-class Player:
-    def __init__(self, pos=[0,0,0]):
+
+class Proxy:# like a player, without doing any calculations, purely visual
+    def __init__(self, pos=[0,0,0],uname=""):
+        self.pos = pos
+        self.uname = uname
+        #lerping
+        self.tgtpos = self.pos
+        self.lastUpdateTimer = 1.0
         #graphical
         self.spr = pyglet.sprite.Sprite(img=SHEETS[0],x=0,y=0)
         self.spr.scale = 1.0
         self.spr.scale_x = 0.5
         self.frame = 0
         self.animTimer = 0.0
+
+    def PlayerUpdate(self,newpos,DIR,frame):
+        #new position to lerp to
+        self.tgtpos = newpos
+        self.lastUpdateTimer = 0.0
+        #new direction
+        self.spr.scale_x = DIR/2.0
+        self.frame = frame
+
+    def SetUVs(self):
+        self.spr._vertex_list.tex_coords = [    0.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
+                                            1.0/2.0 + 1.0/2.0*(self.frame%2),     0.0, 0.0,
+                                            1.0/2.0 + 1.0/2.0*(self.frame%2),     1.0, 0.0,
+                                                0.0 + 1.0/2.0*(self.frame%2),     1.0, 0.0]
+
+    def Update(self, dt):
+        self.lastUpdateTimer += dt
+        #if self.lastUpdateTimer >= 1.0/20.0:
+        #    self.lastUpdateTimer = 1.0/20.0
+
+        self.pos = Lerp3D(self.pos,self.tgtpos,
+                          self.lastUpdateTimer*20.0)
+
+    def Render(self, camera=None):
+        self.spr.position = camera.GetScreenCoords(self.pos)
+        self.spr.scale = camera.scl
+        self.SetUVs()
+        self.spr.draw()
+        
+class Player:
+    def __init__(self, pos=[0,0,0], uname=""):
+        #graphical
+        self.spr = pyglet.sprite.Sprite(img=SHEETS[0],x=0,y=0)
+        self.spr.scale = 1.0
+        self.spr.scale_x = 0.5
+        self.frame = 0
+        self.animTimer = 0.0
+        self.dir = 0
 
         #movement
         self.pos = pos
@@ -557,11 +631,14 @@ class Player:
         #building
         self.PBUILD = 0
         #network
+        self.uname = uname
         self.pulseTimer = 0.0
 
     def Pulse(self):
         if network and network.state in ["ENTER_CODES","STANDBY"]:
-            network.Send(p_type = 0x01, isStr=True, DAT="POS_UPDATE "+network.client.uname+" "+str(int(self.pos[0]))+" "+str(int(self.pos[1])))
+            network.Send(p_type = 0x01, 
+                         isStr=True, 
+                         DAT="PLAY_UPDATE "+self.uname+" "+str(int(self.pos[0]))+" "+str(int(self.pos[1]))+" "+str(int(self.spr.scale_x*2))+" "+str(self.frame))
 
     
     def SetUVs(self):
@@ -573,7 +650,7 @@ class Player:
     def Update(self, dt):
         #network update
         self.pulseTimer += dt
-        if self.pulseTimer > 1.0/10.0:
+        if self.pulseTimer > 1.0/20.0:
             self.pulseTimer = 0.0
             self.Pulse()
 
@@ -660,16 +737,10 @@ def on_draw():
 
 camera = Camera()
 
-players = [
-    Player([0,-128,0])
-]
-camera.SetTarget(players[0])
 world = World()
 game = Game()
 game.scene.Add(camera)
 game.scene.Add(world)
-for n in range(0, len(players)):
-    game.scene.Add(players[n])
 
 
 pressed = False
@@ -692,7 +763,7 @@ def update(dt):
 
     if keys[key.M] and pressed == False:
         #audioSys.PlaySample("ook0", -1, pitch=random.randint(90,100)/100, pan=0.0,vol=0.5)
-        audioSys.channels[0].volume = [0.0,0.05][audioSys.channels[0].volume == 0.0]
+        audioSys.channels[0].volume = [0.0,0.15][audioSys.channels[0].volume == 0.0]
         pressed = True
     elif not keys[key.M] and pressed:
         pressed = False  

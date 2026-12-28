@@ -117,9 +117,11 @@ class Server:
             #todo, reconnect, discard the old one
     
     def RemoveUser(self,uname):
-        self.unames.pop(uname,None)
-        self.uids = [self.u_indexes[uname]] + self.uids
-        self.u_indexes.pop(uname)
+        addr = self.unames.pop(uname,None)
+        if addr in self.peers:
+            self.peers.remove(addr)
+        if uname in self.u_indexes:
+            self.uids = [self.u_indexes.pop(uname)]+self.uids
 
         self.pending_packets = {
             k: v for k, v in self.pending_packets.items() if k[0] != uname
@@ -134,12 +136,16 @@ class Server:
 
             self.uids = [self.u_indexes[old]] + self.uids
             self.u_indexes.pop(old,None)
-
+            #move pending packets to new username
+            new_pending = {}
+            for (u, pkt_id), pkt in self.pending_packets.items():
+                new_pending[(new if u == old else u, pkt_id)] = pkt
+            self.pending_packets = new_pending
             self.RegisterIndex(new)
 
     def AddNewUser(self,addr):
         self.AddUser("Connecting..."+" "*self.conIndex,addr)
-        self.conIndex += 1
+        self.conIndex = (self.conIndex+1) % 8
 
     def RefreshClock(self):
         self.last_sent_time = time.monotonic()
@@ -187,6 +193,9 @@ class Server:
                 if data[0] == 0x00:
                     #print("Server: Kept alive by client")
                     continue
+                #elif data[0] == 0x01:
+                #    #game code, send as is? or pass thru
+                #    pass
                 elif data[0] == 0x03:
                     #handshake successful
                     uname = str(data[1:],"utf-8")
@@ -195,7 +204,7 @@ class Server:
                             self.ReplaceUsername(uname2,uname)
                             self.Send(uname,p_type=0x00)
                             break
-                    self.conIndex -= 1
+                    
                     
                     continue
 
@@ -330,7 +339,7 @@ class Client:
         self.connected = False
         
     def RefreshClock(self):
-        #self.last_sent_time = time.monotonic()
+        self.last_sent_time = time.monotonic()
         pass
     def KeepAlive(self,):
         if self.serv == ("", ""):
@@ -398,13 +407,15 @@ class Client:
             except TimeoutError:
                 continue
 
-    def Send(self, p_type=0x01, isStr=False, DAT=b'\x00'):
+    def Send(self, p_type=0x01, isStr=False, DAT=b"\0x00"):
         if isStr:
             data = DAT.encode("utf-8")
         else:
             data = DAT
 
         packet = bytes([p_type]) + data
+        #if isStr:
+        #    print(str(packet,"utf-8"))
         self.socket.sendto(packet, self.serv)
         self.RefreshClock()
     def SendImportant(self,p_type=0x01, isStr=False, DAT=b'\x00'):
