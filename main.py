@@ -168,6 +168,7 @@ class Camera:
         if self.shakeTimer > 0.0:
             C = math.cos(time.time()*100) * self.shakeMag*(self.shakeTimer/self.shakeMax)
             S = math.sin(time.time()*100) * self.shakeMag*(self.shakeTimer/self.shakeMax)
+
         
 
         z = 1.0
@@ -448,23 +449,27 @@ class NetworkWrapper:
                 Write("  your code is "+self.clientCode, centerX,screenSize[1]-192,scl=0.1,align="center")
             Write("server code is "+self.serverCode,     centerX,screenSize[1]-224+32*self.host,scl=0.1,align="center")
         
-        if self.usernames != []:
-            n = 0
-            radOff = (2*math.pi/len(self.usernames))
-            for peer in self.usernames:
-                C = math.cos(n*radOff+time.time())
-                S = math.sin(n*radOff+time.time())
-                VOICE = 0.0
-                if self.usernames != []:
-                    VOICE = audioSys.voiceChats[self.user_ids[peer]].GetAmplitude()*1.0
-                Write(peer, centerX+C*128, centerY-128+128*S,scl=0.1+VOICE,align="center")
-                n += 1
-
-
+        #if self.usernames != []:
+        #    n = 0
+        #    radOff = (2*math.pi/len(self.usernames))
+        #    for peer in self.usernames:
+        #        C = math.cos(n*radOff+time.time())
+        #        S = math.sin(n*radOff+time.time())
+        #        VOICE = 0.0
+        #        if self.usernames != []:
+        #            VOICE = audioSys.voiceChats[self.user_ids[peer]].GetAmplitude()*1.0
+        #        Write(peer, centerX+C*128, centerY-128+128*S,scl=0.1+VOICE,align="center")
+        #        n += 1
 
 class Game:
     def __init__(self):
         self.scene = Scene([])
+
+    def Sync(self):#only host can call this, update state of all things in world
+        pass
+    def SyncPlayers(self):#only host can call this, update state of all players?
+        
+        pass
 
     def Update(self,dt):
         self.scene.Update(dt)
@@ -482,9 +487,12 @@ class World:
         ]
                        
                        
+        self.batches = [pyglet.graphics.Batch() for n in range(0,5)]
+        
         self.lines = []
+        self.sprs = [pyglet.sprite.Sprite(img=SHEETS[1],x=0,y=0,batch=self.batches[1+(n%4)]) for n in range(0, (self.width-1)*4)]
+
         self.lineAlready = False
-        self.batch1 = pyglet.graphics.Batch()
         self.Brownian()#temp
     def Brownian(self):
         X = 0
@@ -492,7 +500,8 @@ class World:
         Z = 0
         A = 0
 
-        outline = [1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 2, 1, 1, 1, 1,]
+        outline = [0, 1, 0, 0, -1, 0, 1, -1, -1, 0, 0, 0, 1, -1, 1, 1, -1, 0, 0, 0,]
+        yama =    [1, 1, 1, -1, 0, 0, -1, 1, 1, 1, -1, 0, 0, -1, -1, 1, 1, -1, -1,-1]
         for n in range(0, self.width):
             
             self.layers[0][n][0] = X
@@ -500,54 +509,75 @@ class World:
             self.layers[0][n][2] = Z
             self.layers[0][n][3] = A
 
-            delt = round(math.sin(n*1.0/(outline[n%len(outline)])))#random.choice([-1,0,0,0,0,1])
-            PX = X
+            delt = outline[(n//4)%len(outline)]#random.choice([-1,0,0,0,0,1])
+
             X += delt
             if X < 0:
                 X = 0
-            
 
 
-        for n in range(1, self.width):
-            for y in range(0, len(self.layers[0][n])):
-                if abs(self.layers[0][n][y]-self.layers[0][n-1][y]) > 1:
-                    print("DELTAOFF",n,y)
+        #for n in range(1, self.width):
+        #    for y in range(0, len(self.layers[0][n])):
+        #        if abs(self.layers[0][n][y]-self.layers[0][n-1][y]) > 1:
+        #            print("DELTAOFF",n,y)
+        
+        
     def Build(self, POS, DIR=1,LAY=0):
         index_r = round((POS[0]-0.0)/128)
         index_i = int((POS[0]-0.0)/128.0)
         self.layers[0][index_i][LAY] += DIR
 
-    def GetHeight(self, POS):
-        #temp before multilayer stuff
+    def GetHeight(self, POS, layer=0, jump=False):
+
 
         index = (POS[0]-0.0)/128.0
+        height = POS[1]/128.0
+        
         BASE = 0
-        STACK1 = []
-        STACK2 = []
-        if 0 <= index < self.width-1:
-            BASE =  Lerp(self.layers[0][int(index)][0], self.layers[0][int(index)+1][0], index-int(index))*128
-            STACK = self.layers[0][int(index)]
-        if index < 0:
-            BASE =  self.layers[0][0][0]*128
-        if index >= self.width-1:
-            BASE = self.layers[0][self.width-1][0]*128
 
-        return BASE
+        LAY = 0
+        if 0 <= index < self.width-1:
+
+            B = 0
+            for n in range(0, len(self.layers[0][int(index)])):
+                if n > layer and not jump:
+                    break
+                H = Lerp(self.layers[0][int(index)][n], self.layers[0][int(index)+1][n], index-int(index))*128
+                if n > layer and (H <= 0 or BASE+H > POS[1]+16.0):
+                    break
+                elif n > 0 and BASE+H > POS[1]+2.0:
+                    break
+                BASE += H
+                if n == 0 or H > 0:
+                    LAY = n                
+                
+        elif index < 0:
+            BASE =  self.layers[0][0][0]*128
+            LAY = 0        
+        elif index >= self.width-1:
+            BASE = self.layers[0][self.width-1][0]*128
+            LAY = 0
+        return BASE,LAY
         
     def GenLines(self):
         for n in range(0, (self.width)-1):
             H1 = 0
             H2 = 0
             for y in range(0, len(self.layers[0][n])):
+                prev_H1 = H1
+                prev_H2 = H2
                 H1 += self.layers[0][n][y]
                 H2 += self.layers[0][n+1][y]
                 P1 = camera.GetScreenCoords([n*128,       H1 * 128, 0])
                 P2 = camera.GetScreenCoords([(n+1)*128,   H2 * 128, 0])
-                
+                #bottom
+                B1 = camera.GetScreenCoords([n*128,       prev_H1 * 128, 0])
+                B2 = camera.GetScreenCoords([(n+1)*128,   prev_H2 * 128, 0])
+                                
                 if not self.lineAlready:
                     self.lines.append(pyglet.shapes.Line(x=P1[0],y=P1[1],
                                                          x2=P2[0],y2=P2[1],
-                                                         thickness=4.0,color=(0,0,0),batch=self.batch1))
+                                                         thickness=4.0,color=(0,0,0),batch=self.batches[0]))
 
                 if self.lineAlready:
                     self.lines[n*4+y].x = P1[0]
@@ -555,17 +585,60 @@ class World:
                     self.lines[n*4+y].x2 = P2[0]
                     self.lines[n*4+y].y2 = P2[1]
 
-        self.lineAlready = True
+                #sprite adjustments
 
+                if y < 2:
+                    W = P2[0]-P1[0]
+                    
+                    DIF = H2-H1
+                    BOT_DIF = [prev_H2-prev_H1, DIF][y==0]
+                    v_left = [(P1[1]-B1[1])/W, 16][y==0]
+                    v_right = [(P2[1]-B2[1])/W, 16][y==0]
+                    
+
+                    
+                    u0 = y*0.5
+                    u1 = u0+0.5
+
+                    self.sprs[n*4+y]._vertex_list.position[:] = [P1[0], [B1[1],P1[1]-W*16][y==0], 0.0,
+                                                                 P2[0], [B2[1],P2[1]-W*16][y==0], 0.0,
+                                                                 P2[0], P2[1], 0.0,
+                                                                 P1[0], P1[1], 0.0]
+                    self.sprs[n*4+y]._vertex_list.tex_coords[:] = [u0, 0.0, 0.0,
+                                                                   u1, 0.0+BOT_DIF, 0.0,
+                                                                   u1, v_right+BOT_DIF,0.0,
+                                                                   u0, v_left, 0.0,]
+                else:
+                    self.sprs[n*4+y].visible = False                    
+
+        self.lineAlready = True
     def Update(self,dt):
-        pass
+        if keys[key.LCTRL] and keys[key.S]:
+            DELTS = ["" for n in range(0, len(self.layers[0][0]))]
+
+            for n in range(1, len(self.layers[0])):
+                for y in range(0, len(self.layers[0][n])):
+                    delta = self.layers[0][n][y]-self.layers[0][n-1][y]
+                    DELTS[y] += str(delta)+","
+            
+            f = open("./Assets/Worlds/worldSAVE.txt","w")
+            for D in DELTS:
+                f.write(D+"\n")
+            f.close()                
+                    
 
     def Render(self,camera):
         self.GenLines()
-        self.batch1.draw()
+        self.batches[1].draw()
+        self.batches[2].draw()
+
+        self.batches[0].draw()
+        
 
 #SHEETS = [pyglet.image.load("./Editor/Spritesheets/"+path) for path in os.listdir("./Editor/Spritesheets")]
-SHEETS = [pyglet.image.load("./Assets/Textures/KekkyoKun/kekkyoSheet.png")]
+SHEETS = [pyglet.image.load("./Assets/Textures/KekkyoKun/kekkyoSheet.png"),
+          pyglet.image.load("./Assets/Textures/Environment/simple1.png"),
+          ]
 for sheet in SHEETS:
     sheet.anchor_x = sheet.width//2
     sheet.anchor_y = sheet.height//2
@@ -627,7 +700,8 @@ class Player:
         self.pos = pos
         self.velo = [0,0]
         self.speed = 4.0
-        
+        self.layer = 0
+        self.grounded = False
         #building
         self.PBUILD = 0
         #network
@@ -663,11 +737,18 @@ class Player:
 
 
 
-        W_HEIGHT = world.GetHeight(self.pos)+64#temp player height
         #if JUMP:
         #    print(self.pos[1], W_HEIGHT)
-        if JUMP and (self.pos[1]-W_HEIGHT) <= 16.0:
+        if JUMP and CROUCH and self.grounded and self.layer != 0:
+            self.layer -= 1
+            self.pos[1] -= 64.0
+            self.velo[1] = -512
+
+
+        if JUMP and (not CROUCH) and self.grounded:
             self.velo[1] = 1024
+            self.layer = 4
+
         if L or R:
             self.velo[0] = [-1,1][R]*self.speed*128 #blocks per sec
 
@@ -688,10 +769,18 @@ class Player:
 
         self.pos[0] += self.velo[0]*dt
         self.pos[1] += self.velo[1]*dt
-        
-        if self.pos[1] < W_HEIGHT:
+        GH = world.GetHeight(self.pos,self.layer, not self.grounded)
+        W_HEIGHT = GH[0]+64#temp player height
+        self.layer = GH[1]
+
+        if self.pos[1] < W_HEIGHT and self.velo[1] <= 0:
             self.pos[1] = W_HEIGHT
             self.velo[1] = 0.0
+            self.grounded = True
+        else:
+            self.grounded = (self.pos[1] - W_HEIGHT) <= 16.0 and self.velo[1] <= 0
+            if self.grounded:
+                self.layer = GH[1]
         
     def Render(self, camera=None):
         self.spr.position = camera.GetScreenCoords(self.pos)
