@@ -144,11 +144,12 @@ def hsvToRgb(h,s,v):
 
 class Camera:
     def __init__(self):
-        self.scl = 1.0
+        self.scl = 0.5
         self.pos = [0,0,0]
         self.offset = [0,0,0]
         self.locks = [0,0,0]
         self.tgt = None
+        
         self.zoom = 1.0
 
         self.shakeTimer = 0.0
@@ -493,28 +494,44 @@ class World:
         self.sprs = [pyglet.sprite.Sprite(img=SHEETS[1],x=0,y=0,batch=self.batches[1+(n%4)]) for n in range(0, (self.width-1)*4)]
 
         self.lineAlready = False
-        self.Brownian()#temp
-    def Brownian(self):
+        #self.Brownian()#temp
+        self.Load()
+
+    def Load(self,path="./Assets/Worlds/world1.txt"):
+        f = open(path,"r")
+        data = f.read().split("\n")
+        print(data)
+        NUMS = []
+        for line in data:
+            nums = line.split(",")
+            nums = nums[0:(len(nums)-1)]
+            nums = [int(nums[x]) for x in range(0, len(nums))]
+            NUMS.append(nums)        
         X = 0
         Y = 0
         Z = 0
         A = 0
 
-        outline = [0, 1, 0, 0, -1, 0, 1, -1, -1, 0, 0, 0, 1, -1, 1, 1, -1, 0, 0, 0,]
-        yama =    [1, 1, 1, -1, 0, 0, -1, 1, 1, 1, -1, 0, 0, -1, -1, 1, 1, -1, -1,-1]
-        for n in range(0, self.width):
-            
+        for n in range(1, self.width):
             self.layers[0][n][0] = X
             self.layers[0][n][1] = Y
             self.layers[0][n][2] = Z
             self.layers[0][n][3] = A
 
-            delt = outline[(n//4)%len(outline)]#random.choice([-1,0,0,0,0,1])
+            delt = [NUMS[0][n-1],NUMS[1][n-1],NUMS[2][n-1],NUMS[3][n-1]]
 
-            X += delt
+            X += delt[0]
+            Y += delt[1]
+            Z += delt[2]
+            A += delt[3]
             if X < 0:
                 X = 0
-
+            if Y < 0:
+                Y = 0
+            if Z < 0:
+                Z = 0
+            if A < 0:
+                A = 0
 
         #for n in range(1, self.width):
         #    for y in range(0, len(self.layers[0][n])):
@@ -763,7 +780,7 @@ class Player:
             self.velo[0] = Lerp(self.velo[0],0.0, 1.0-0.01**dt)
 
         if BUILD and self.PBUILD == False:
-            world.Build(self.pos, 1, 1)
+            world.Build(self.pos, [1,-1][keys[key.LCTRL]], 1-1*keys[key.LSHIFT])
         self.PBUILD = BUILD
         self.velo[1] -= 3096.0*dt
 
