@@ -440,15 +440,16 @@ class NetworkWrapper:
             pass
 
     def Render(self,camera=None):
-        Write("i am "+["the host","a client"][not self.host], centerX,screenSize[1]-64,scl=0.20,align="center")
+        Write("i am "+["the host","a client"][not self.host], 16,screenSize[1]-24,scl=0.06,align="left")
         if self.state == "ENTER_NAME":
-            Write("enter your username",centerX,screenSize[1]-128,0.125,align="center")
-        Write(self.client.uname,centerX,screenSize[1]-192+64*(self.state!="ENTER_NAME"),0.125,align="center")
+            Write("enter your username",16,screenSize[1]-48,0.06,align="left")
+
+        Write(self.client.uname,16,screenSize[1]-72+24*(self.state!="ENTER_NAME"),0.06,align="left")
 
         if self.state == "ENTER_CODES":
             if not self.host:
-                Write("  your code is "+self.clientCode, centerX,screenSize[1]-192,scl=0.1,align="center")
-            Write("server code is "+self.serverCode,     centerX,screenSize[1]-224+32*self.host,scl=0.1,align="center")
+                Write("your code is "+self.clientCode, 16,screenSize[1]-72,scl=0.06,align="left")
+            Write("server code is "+self.serverCode,     16,screenSize[1]-96+24*self.host,scl=0.06,align="left")
         
         #if self.usernames != []:
         #    n = 0
@@ -712,7 +713,13 @@ class Player:
         self.frame = 0
         self.animTimer = 0.0
         self.dir = 0
-
+        #arm IK
+        self.armOutline = pyglet.shapes.BezierCurve([0,0],[0,0],[0,0],thickness=16,color=(0,0,0))
+        self.armInner = pyglet.shapes.BezierCurve([0,0],[0,0],[0,0],thickness=16,color=(255,163,107))
+        self.armPos = [0,0]
+        self.armOutCircle = pyglet.shapes.Circle(-9999,-9999,radius=32,color=(0,0,0))
+        self.armInCircle = pyglet.shapes.Circle(-9999,-9999,radius=24,color=(255,163,107))
+        
         #movement
         self.pos = pos
         self.velo = [0,0]
@@ -745,43 +752,59 @@ class Player:
             self.pulseTimer = 0.0
             self.Pulse()
 
-        L = keys[key.A] or keys[key.LEFT]
-        R = keys[key.D] or keys[key.RIGHT]
-        JUMP = keys[key.Z] or keys[key.SPACE]
-        CROUCH = keys[key.S] or keys[key.DOWN]
+        #all temporary
+        L = keys[key.LEFT]
+        R = keys[key.RIGHT]
+        UP = keys[key.UP]
 
+        JUMP = keys[key.Z]
         BUILD = keys[key.X]
+        OOK = keys[key.C]
+        CROUCH = keys[key.DOWN]
+
 
 
 
         #if JUMP:
         #    print(self.pos[1], W_HEIGHT)
-        if JUMP and CROUCH and self.grounded and self.layer != 0:
-            self.layer -= 1
-            self.pos[1] -= 64.0
-            self.velo[1] = -512
+        if not OOK:
+            if JUMP and CROUCH and self.grounded and self.layer != 0:
+                self.layer -= 1
+                self.pos[1] -= 64.0
+                self.velo[1] = -512
 
 
-        if JUMP and (not CROUCH) and self.grounded:
-            self.velo[1] = 1024
-            self.layer = 4
+            if JUMP and (not CROUCH) and self.grounded:
+                self.velo[1] = 1024
+                self.layer = 4
 
-        if L or R:
-            self.velo[0] = [-1,1][R]*self.speed*128 #blocks per sec
+            if L or R:
+                self.velo[0] = [-1,1][R]*self.speed*128 #blocks per sec
+                self.dir = [-1,1][R]
+                self.spr.scale_x = [-0.5,0.5][R]
+                self.animTimer += dt
+                if self.animTimer >= 1.0/6.0:
+                    self.frame += 1
+                    self.animTimer = 0.0
+            
+            if BUILD and self.PBUILD == False:
+                world.Build(self.pos, [1,-1][keys[key.LCTRL]], 1-1*keys[key.LSHIFT])
+            self.PBUILD = BUILD
 
-            self.spr.scale_x = [-0.5,0.5][R]
-            self.animTimer += dt
-            if self.animTimer >= 1.0/6.0:
-                self.frame += 1
-                self.animTimer = 0.0
-        else:
+        SPD = 0.01
+        if OOK:
+            if L or R:
+                self.armPos[0] = Lerp(self.armPos[0], [-self.dir,self.dir][R],1.0-SPD**dt)
+            if UP or CROUCH:
+                self.armPos[1] = Lerp(self.armPos[1], [-1.0,1.0][UP], 1.0-SPD**dt)
+        if not OOK:
+            self.armPos[0] = Lerp(self.armPos[0], self.dir*0.5,1.0-SPD*0.5)
+            self.armPos[1] = Lerp(self.armPos[1], -0.5,1.0-SPD*0.5)
+            
+        if not (L or R) or OOK:
             self.animTimer = 1.0
             self.frame = 0
             self.velo[0] = Lerp(self.velo[0],0.0, 1.0-0.01**dt)
-
-        if BUILD and self.PBUILD == False:
-            world.Build(self.pos, [1,-1][keys[key.LCTRL]], 1-1*keys[key.LSHIFT])
-        self.PBUILD = BUILD
         self.velo[1] -= 3096.0*dt
 
         self.pos[0] += self.velo[0]*dt
@@ -804,6 +827,27 @@ class Player:
         self.spr.scale = camera.scl
         self.SetUVs()
         self.spr.draw()
+        
+        P = list(self.spr.position)
+        P[0] += 20*camera.scl*self.dir
+        P[1] -= 8*camera.scl
+        self.armOutline.points = [[P[0],P[1]+12*camera.scl],
+                                  [P[0]+32*camera.scl*self.dir*self.armPos[0],P[1]],
+                                  [P[0]+64*camera.scl*self.dir*self.armPos[0],P[1]+32*camera.scl*self.armPos[1]],
+                                  ]
+        self.armInner.points = self.armOutline.points
+        self.armOutline.thickness = 20*camera.scl
+        self.armInner.thickness = 8*camera.scl
+
+        self.armInCircle.position = [self.armOutline.points[2][0],self.armOutline.points[2][1]]
+        self.armOutCircle.position = self.armInCircle.position
+        self.armInCircle.radius = 14*camera.scl
+        self.armOutCircle.radius = 20*camera.scl
+        self.armOutline.draw()
+        self.armOutCircle.draw()
+        self.armInner.draw()
+        self.armInCircle.draw()
+        
         pass
 
 @window.event
